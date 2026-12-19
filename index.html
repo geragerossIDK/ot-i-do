@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>От и до</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#14161f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="От и до">
+<style>
+  * { box-sizing: border-box; }
+  html { background: #14161f; touch-action: manipulation; }
+  body { margin: 0; padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));font-family: system-ui, sans-serif; background: #14161f; color: #f2f2f7; }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { text-align: center; margin: 0 0 24px; }
+  .teams { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .team { padding: 16px; border-radius: 14px; background: #20232f; border: 3px solid transparent; cursor: pointer; }
+  .team.active { border-color: var(--c); }
+  .team input { width: 100%; background: none; border: 0; color: var(--c); font-size: 20px; font-weight: 700; text-align: center; }
+  .hp { font-size: 56px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+  .bar { height: 14px; background: #353a4d; border-radius: 7px; overflow: hidden; }
+  .bar div { height: 100%; width: 100%; background: var(--c); transition: width .5s; }
+  form, .result { margin-top: 16px; padding: 16px; border-radius: 14px; background: #20232f; }
+  #turn { margin: 0 0 12px; text-align: center; font-size: 18px; }
+  label { display: block; margin-bottom: 12px; }
+  label input { width: 100%; margin-top: 6px; padding: 12px; font-size: 22px; border-radius: 8px; border: 1px solid #4a5068; background: #14161f; color: inherit; }
+  /* Загаданное число: сам текст и курсор невидимы, а маска всегда одной длины,
+     чтобы по количеству точек нельзя было отличить 5 от 50 или 100 */
+  .secret { display: block; position: relative; }
+  label .secret input { color: transparent; caret-color: transparent; }
+  .secret input::selection { color: transparent; background: transparent; }
+  .secret span { position: absolute; left: 13px; bottom: 12px; font-size: 22px; letter-spacing: 4px; pointer-events: none; visibility: hidden; }
+  .secret input:not(:placeholder-shown) + span { visibility: visible; }
+  button { width: 100%; padding: 14px; font-size: 18px; font-weight: 700; border: 0; border-radius: 8px; background: #6c5ce7; color: #fff; cursor: pointer; }
+  button.secondary { margin-top: 8px; background: #353a4d; }
+  button:disabled { opacity: .4; cursor: default; }
+  .result { text-align: center; font-size: 18px; min-height: 56px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>От и до</h1>
+
+  <div class="teams">
+    <div class="team" style="--c:#ff7675">
+      <input value="Команда 1" aria-label="Название первой команды">
+      <div class="hp">100</div>
+      <div class="bar"><div></div></div>
+    </div>
+    <div class="team" style="--c:#55c2ff">
+      <input value="Команда 2" aria-label="Название второй команды">
+      <div class="hp">100</div>
+      <div class="bar"><div></div></div>
+    </div>
+  </div>
+
+  <form id="form">
+    <p id="turn"></p>
+    <label>Число, которое загадал человек (0–100)
+      <span class="secret">
+        <input id="secret" type="password" inputmode="numeric" autocomplete="off" placeholder=" ">
+        <span aria-hidden="true">•••</span>
+      </span>
+    </label>
+    <label>Ответ команды (0–100)
+      <input id="guess" type="text" inputmode="numeric" autocomplete="off">
+    </label>
+    <button id="submit">Посчитать</button>
+  </form>
+
+  <div class="result" id="result" aria-live="polite">Введите загаданное число и ответ команды.</div>
+  <button class="secondary" id="undo" disabled>Отменить последний ход</button>
+  <button class="secondary" id="restart">Новая игра</button>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const cards = [...document.querySelectorAll('.team')];
+const names = cards.map(c => c.querySelector('input'));
+
+let hp, active, history;
+
+const nameOf = i => names[i].value.trim() || `Команда ${i + 1}`;
+const loser = () => hp.findIndex(v => v === 0);
+
+function render() {
+  const lost = loser();
+  cards.forEach((card, i) => {
+    card.querySelector('.hp').textContent = hp[i];
+    card.querySelector('.bar div').style.width = hp[i] + '%';
+    card.classList.toggle('active', lost < 0 && i === active);
+  });
+  $('form').hidden = lost >= 0;
+  $('turn').textContent = `Отвечает: ${nameOf(active)}`;
+  $('undo').disabled = history.length === 0;
+}
+
+function restart() {
+  hp = [100, 100];
+  active = 0;
+  history = [];
+  $('form').reset();
+  $('result').textContent = 'Введите загаданное число и ответ команды.';
+  render();
+}
+
+// Возвращает целое число от 0 до 100 или null, если введено что-то другое
+function readNumber(input) {
+  const text = input.value.trim();
+  return /^\d+$/.test(text) && Number(text) <= 100 ? Number(text) : null;
+}
+
+$('form').addEventListener('submit', e => {
+  e.preventDefault();
+  const secret = readNumber($('secret'));
+  const guess = readNumber($('guess'));
+  if (secret === null || guess === null) {
+    $('result').textContent = 'Нужны два целых числа от 0 до 100.';
+    (secret === null ? $('secret') : $('guess')).focus();
+    return;
+  }
+
+  const diff = Math.abs(secret - guess);
+  history.push({ hp: [...hp], active });
+  hp[active] = Math.max(0, hp[active] - diff);
+
+  let message = `Загадано ${secret}, ответ ${guess}. `;
+  message += diff === 0 ? 'Точное попадание!' : `${nameOf(active)} теряет ${diff}.`;
+
+  if (loser() >= 0) {
+    message += ` 🏆 Победила ${nameOf(1 - active)}!`;
+  } else {
+    active = 1 - active;
+  }
+
+  $('result').textContent = message;
+  $('form').reset();
+  render();
+  if (loser() < 0) $('secret').focus();
+});
+
+$('undo').addEventListener('click', () => {
+  ({ hp, active } = history.pop());
+  $('result').textContent = 'Последний ход отменён.';
+  render();
+});
+
+$('restart').addEventListener('click', restart);
+
+// Клик по карточке меняет, какая команда отвечает
+cards.forEach((card, i) => card.addEventListener('click', () => {
+  if (loser() >= 0) return;
+  active = i;
+  render();
+}));
+names.forEach(n => n.addEventListener('input', render));
+
+restart();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
